@@ -114,28 +114,42 @@ python compare_runs.py --model ../../mujoco_menagerie/unitree_g1/scene.xml --run
 | J_targ 1e-1, no replay | Fast at first, then unstable over 16M steps (KL ~0.6); its deterministic policy falls |
 | J_targ 3e-2 with replay of 4 | Unstable (KL ~0.3) |
 
-**Result** (tuned DISC: `--algo disc --j-targ 1e-2 --replay 4`, other settings as the PPO baseline; 16M steps each):
+**Result** (tuned DISC: `--algo disc --j-targ 1e-2 --replay 4`, other settings as the PPO baseline; 10 seeds per algorithm, 16M steps each, every 1M checkpoint evaluated with 3 × 20 s episodes per command). Seed 1 was the tuning seed; seeds 2–10 were never used for tuning. Milestones per run, each holding at every later checkpoint: *stands* = no falls at 0 m/s, *no walk falls* = no falls at 0.5 and 1.0 m/s, *walks* = the walking standard above (two checkpoints in a row).
 
-| | PPO seed 1 | DISC seed 1 | PPO seed 2 | DISC seed 2 |
-|---|---|---|---|---|
-| First walking checkpoint | 10M | **8M** | 11M | **10M** |
-| Episode return at 6M / 8M / 10M | −204 / 1306 / 3270 | 1095 / 4055 / 5254 | −259 / 1689 / 3895 | 1577 / 3682 / 5110 |
-| Episode return at 16M | 5811 | 6134 | 5977 | 6339 |
-| Samples with zero policy gradient (5th–95th percentile of updates) | 13–24% | ~0% | 13–24% | ~0% |
-| Wall-clock, 16M steps (two runs in parallel) | 3.6 h | 4.9 h | 3.4 h | 4.7 h |
+| Seed | Stands, PPO / DISC | No walk falls, PPO / DISC | Walks, PPO / DISC | Return at 8M, PPO / DISC | Return at 16M, PPO / DISC |
+|---|---|---|---|---|---|
+| 1 | 6M / 6M | 7M / 5M | 10M / 8M | 1306 / 4055 | 5811 / 6134 |
+| 2 | 6M / 5M | 6M / 6M | 11M / 10M | 1689 / 3682 | 5977 / 6339 |
+| 3 | 11M / 6M | 5M / 5M | 11M / 14M | 2476 / 2934 | 5856 / 5606 |
+| 4 | 11M / 5M | 5M / 4M | 12M / 10M | 2225 / 3849 | 5881 / 6104 |
+| 5 | 7M / 6M | 6M / 5M | 13M / never | 1400 / 3451 | 6020 / 5846 |
+| 6 | 8M / 6M | 7M / 6M | 9M / 12M | 1239 / 3179 | 5762 / 5878 |
+| 7 | 11M / 7M | 5M / 6M | 11M / 10M | 1432 / 2618 | 5807 / 5971 |
+| 8 | 6M / 6M | 6M / 6M | 12M / never | 1710 / 3234 | 6078 / 6043 |
+| 9 | 9M / 5M | 4M / 5M | 9M / 12M | 2372 / 3688 | 6054 / 5983 |
+| 10 | 12M / 5M | 7M / 6M | 12M / 13M | 837 / 3390 | 5432 / 5817 |
+| **Median** | **8.5M / 6M** | **6M / 5.5M** | **11M / 12M** | **mean 1669 / 3408** | **mean 5868 / 5972** |
 
-On both seeds DISC reaches each return level ~2M steps before PPO and walks 1–2M steps sooner. Seed 2 was not used for tuning. Two seeds is a small sample, and training is not bit-for-bit reproducible: two seed-1 runs of the same setting differed by ~2× in return at 8M.
+Two-sided permutation tests on the Mann–Whitney U statistic (10 vs 10, "never" counted as 17M): stands p = 0.002, no walk falls p = 0.37, walks p = 0.38. DISC's return is higher at 8M on every seed, mostly because PPO policies lean forward and fall within 0.2 s in standing episodes (30% of episodes) until a median of 8.5M. DISC does not reach the walking standard sooner: its checkpoints miss phase match (0.92–0.95) or speed error for longer, and seeds 5 and 8 never pass two checkpoints in a row (seed 5 passes at 11M and 15M). Seeds 1 and 2 alone had suggested DISC walks 1–2M steps sooner.
 
-At 16M, `benchmark_eval.py` shows 0 falls for all four, and equal standing, phase match and foot placement, but a less polished DISC gait:
+At 16M all 20 policies have 0 falls. Means (min–max) over 10 seeds, each averaged over 0.5 and 1.0 m/s:
 
-| Metric | PPO, seeds 1 / 2 | DISC, seeds 1 / 2 |
+| Metric | PPO | DISC |
 |---|---|---|
-| Speed error at 1.0 m/s | 0.003 / 0.005 m/s | 0.032 / 0.053 m/s |
-| Flat contact at 0.5 m/s | 71% / 72% | 55% / 55% |
-| Touchdowns per gait cycle at 1.0 m/s | 1.10 / 1.07 | 1.25 / 1.32 |
-| Pelvis roll range at 0.5 m/s | 4.1° / 4.4° | 9.7° / 8.4° |
+| Speed error | 0.012 (0.001–0.043) m/s | 0.024 (0.005–0.045) m/s |
+| Phase match | 98.0% (96.7–98.9%) | 97.4% (96.2–98.6%) |
+| Max heading error | 4.6° (3.3–7.8°) | 6.7° (4.6–11.3°) |
+| Flat contact | 61% (48–77%) | 46% (31–62%) |
+| Touchdowns per gait cycle | 1.19 (1.04–1.62) | 1.14 (1.10–1.21) |
+| Stance slip | 0.054 (0.042–0.068) | 0.068 (0.053–0.090) |
+| Pelvis roll range | 5.6° (4.2–6.7°) | 7.6° (3.8–9.5°) |
+| Wall-clock, 16M steps (seeds 1–2, two runs in parallel) | 3.4–3.6 h | 4.7–4.9 h |
 
-DISC's action std falls to ~0.05 (PPO ~0.11), i.e. it stops exploring earlier; a higher entropy coefficient for DISC is the next thing to try. The DISC checkpoints were not added to the repo; the raw data (all four 16M policies, plots `final_compare.png` and `seeds_compare.png`, logs, tuning runs) is in the gitignored `experiments/disc_tuning/`.
+Samples with zero policy gradient per update: 13–24% for PPO (5th–95th percentile), ~0% for DISC. DISC's action std falls to ~0.05 (PPO ~0.11), i.e. it stops exploring earlier; a higher entropy coefficient for DISC is the next thing to try.
+
+Evaluation note: when every standing episode of a checkpoint falls within the 2 s warm-up, `benchmark_eval.py` has no steady-state data and raises before the walking commands run; `compare_runs.py` then records the checkpoint as falling everywhere. That does not change which checkpoint first walks, but the "no walk falls" milestone above comes from re-running 0.5 and 1.0 m/s for those checkpoints.
+
+The DISC checkpoints were not added to the repo. The raw data is in the gitignored `experiments/`: `disc_tuning/` (seeds 1–2, tuning runs), `seeds/` (seeds 3–10, `run_seeds.py`, `summarize_seeds.py`, `walk_falls.py`, `slide_figs.py`, milestone clips).
 
 ## Known limitations
 
